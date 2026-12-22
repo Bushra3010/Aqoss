@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useFormState } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { saveLocationStep, type ListingActionState } from '@/app/admin/listing-actions';
 import { NEARBY_TYPES } from '@/lib/listing';
+import type { PlaceAddress } from '@/lib/geocode';
 import { FormRow, FormSection, StepBody } from './parts';
+import { PropertyMap, type Pin } from './PropertyMap';
 import { StepFooter } from './StepFooter';
 import { ErrorBanner } from './ScrollTop';
 
@@ -30,6 +32,15 @@ interface Place {
 
 let nextKey = 1;
 
+const ADDRESS_FIELDS = ['address_line1', 'address_line2', 'city', 'state', 'postal_code'] as const;
+
+/** The pin the two coordinate boxes describe, or none while they are blank or half typed. */
+function toPin(latitude: string, longitude: string): Pin | null {
+  if (!latitude.trim() || !longitude.trim()) return null;
+  const pin = { latitude: Number(latitude), longitude: Number(longitude) };
+  return Math.abs(pin.latitude) <= 90 && Math.abs(pin.longitude) <= 180 ? pin : null;
+}
+
 export function LocationForm({
   hotelId,
   values,
@@ -50,6 +61,38 @@ export function LocationForm({
           { key: nextKey++, place_type: 'railway', name: '', distance_km: null },
         ],
   );
+  const [address, setAddress] = useState<PlaceAddress>(() => ({
+    address_line1: values.address_line1 ?? '',
+    address_line2: values.address_line2 ?? '',
+    city: values.city ?? '',
+    state: values.state ?? '',
+    postal_code: values.postal_code ?? '',
+  }));
+  const [latitude, setLatitude] = useState(String(values.latitude ?? ''));
+  const [longitude, setLongitude] = useState(String(values.longitude ?? ''));
+
+  // What the map last filled in. Those fields and blank ones follow the pin;
+  // anything typed by hand is left as it is.
+  const fromMap = useRef<Partial<PlaceAddress>>({});
+  function fillAddress(found: PlaceAddress) {
+    const previous = fromMap.current;
+    fromMap.current = found;
+    setAddress((current) => {
+      const next = { ...current };
+      for (const field of ADDRESS_FIELDS) {
+        if (!current[field].trim() || current[field] === previous[field]) next[field] = found[field];
+      }
+      return next;
+    });
+  }
+  const addressInput = (name: keyof PlaceAddress) => ({
+    id: name,
+    name,
+    className: 'input',
+    value: address[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setAddress((a) => ({ ...a, [name]: e.target.value })),
+  });
+
   const err = (name: string) => state?.fieldErrors?.[name];
 
   return (
@@ -59,41 +102,54 @@ export function LocationForm({
       <StepBody title="Location" description="Where the property is. The website shows the address, a map and what is nearby.">
         <ErrorBanner state={state} />
 
-        <FormSection title="Address" description="As guests should type it into a map">
-          <FormRow label="Street address" htmlFor="address_line1" error={err('address_line1')} required>
-            <input id="address_line1" name="address_line1" className="input" placeholder="Building, street" defaultValue={values.address_line1 ?? ''} maxLength={200} />
+        <FormSection
+          title="Find your property"
+          description="Search by property name, area and city, then set the pin on the exact spot. The address below is filled in for you."
+        >
+          <div className="py-4">
+            <PropertyMap
+              pin={toPin(latitude, longitude)}
+              onPin={(pin) => {
+                setLatitude(String(pin.latitude));
+                setLongitude(String(pin.longitude));
+              }}
+              onAddress={fillAddress}
+            />
+          </div>
+          <FormRow label="Map pin" hint="Set by the map. Type them only if you know the coordinates" error={err('latitude') ?? err('longitude')}>
+            <div className="grid grid-cols-2 gap-3">
+              <input name="latitude" className="input" inputMode="decimal" placeholder="Latitude" value={latitude} onChange={(e) => setLatitude(e.target.value)} aria-label="Latitude" />
+              <input name="longitude" className="input" inputMode="decimal" placeholder="Longitude" value={longitude} onChange={(e) => setLongitude(e.target.value)} aria-label="Longitude" />
+            </div>
           </FormRow>
-          <FormRow label="Area / landmark" htmlFor="address_line2" error={err('address_line2')}>
-            <input id="address_line2" name="address_line2" className="input" placeholder="Near…" defaultValue={values.address_line2 ?? ''} maxLength={200} />
-          </FormRow>
-          <FormRow label="City" htmlFor="city" error={err('city')} required>
-            <input id="city" name="city" className="input" defaultValue={values.city ?? ''} maxLength={80} />
-          </FormRow>
-          <FormRow label="State" htmlFor="state" error={err('state')} required>
-            <input id="state" name="state" className="input" defaultValue={values.state ?? ''} maxLength={80} />
-          </FormRow>
-          <FormRow label="PIN code" htmlFor="postal_code" error={err('postal_code')} required>
-            <input id="postal_code" name="postal_code" className="input" inputMode="numeric" defaultValue={values.postal_code ?? ''} maxLength={10} />
-          </FormRow>
-          <FormRow label="Country" htmlFor="country" error={err('country')}>
-            <input id="country" name="country" className="input" defaultValue={values.country ?? 'India'} maxLength={80} />
-          </FormRow>
-        </FormSection>
-
-        <FormSection title="Map" description="Optional, but guests find the property faster with it">
           <FormRow
             label="Google Maps link"
-            hint="Open the property in Google Maps, tap Share and paste the link"
+            hint="Optional. Open the property in Google Maps, tap Share and paste the link"
             htmlFor="google_maps_url"
             error={err('google_maps_url')}
           >
             <input id="google_maps_url" name="google_maps_url" type="url" className="input" placeholder="https://maps.app.goo.gl/…" defaultValue={values.google_maps_url ?? ''} />
           </FormRow>
-          <FormRow label="Map pin" hint="Latitude and longitude show a map on the website" error={err('latitude') ?? err('longitude')}>
-            <div className="grid grid-cols-2 gap-3">
-              <input name="latitude" className="input" inputMode="decimal" placeholder="Latitude, e.g. 15.5439" defaultValue={values.latitude ?? ''} aria-label="Latitude" />
-              <input name="longitude" className="input" inputMode="decimal" placeholder="Longitude, e.g. 73.7553" defaultValue={values.longitude ?? ''} aria-label="Longitude" />
-            </div>
+        </FormSection>
+
+        <FormSection title="Address" description="Check it, and correct anything the map got wrong">
+          <FormRow label="Street address" htmlFor="address_line1" error={err('address_line1')} required>
+            <input {...addressInput('address_line1')} placeholder="Building, street" maxLength={200} />
+          </FormRow>
+          <FormRow label="Area / landmark" htmlFor="address_line2" error={err('address_line2')}>
+            <input {...addressInput('address_line2')} placeholder="Near…" maxLength={200} />
+          </FormRow>
+          <FormRow label="City" htmlFor="city" error={err('city')} required>
+            <input {...addressInput('city')} maxLength={80} />
+          </FormRow>
+          <FormRow label="State" htmlFor="state" error={err('state')} required>
+            <input {...addressInput('state')} maxLength={80} />
+          </FormRow>
+          <FormRow label="PIN code" htmlFor="postal_code" error={err('postal_code')} required>
+            <input {...addressInput('postal_code')} inputMode="numeric" maxLength={10} />
+          </FormRow>
+          <FormRow label="Country" htmlFor="country" error={err('country')}>
+            <input id="country" name="country" className="input" defaultValue={values.country ?? 'India'} maxLength={80} />
           </FormRow>
         </FormSection>
 

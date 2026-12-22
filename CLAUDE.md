@@ -269,6 +269,12 @@ server before anything goes live. Policies are kept as answers in `hotels.metada
 and written out as `hotel_policies` text. PAN, GSTIN and bank details live in `hotel_legal_details`,
 never on `hotels` — an ACTIVE hotel row is publicly readable — and the audit log keeps them masked.
 
+**The Location step's map** (`PropertyMap.tsx`) is Leaflet on OpenStreetMap tiles, searched through Photon
+(`src/lib/geocode.ts`) — no key, called from the browser. OSM's own Nominatim forbids search-as-you-type;
+don't swap it in. Many small hotels are missing from OSM, so searching the area and then setting the pin
+by hand must keep working. The map fills blank address fields and ones it filled itself, never one that
+was typed.
+
 **Owners list from the website** at `/admin/register` ("List your property" in the AQOSS header and
 on the CRM sign-in; public, honeypot + rate limit). It creates their login, the draft property, and
 an `admin_users` row with the `property_owner` role scoped to that one hotel — in the same call,
